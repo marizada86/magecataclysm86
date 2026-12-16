@@ -1,0 +1,9 @@
+{
+  "name": "CataAtualizacao",
+  "tree": {
+    "$className": "Folder",
+    "CataShared": { "$path": "../../src/shared" },
+    "CataServer": { "$path": "../../src/server" },
+    "CataClient": { "$path": "../../src/client" }
+  }
+}

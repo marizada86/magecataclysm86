@@ -1,0 +1,31 @@
+--!strict
+-- As cidades jogáveis. half é a metade do lado da área onde se pode mirar;
+-- three e two são os tempos (s) para três e duas estrelas.
+local Cities = {}
+
+export type City = {
+	id: string,
+	name: string,
+	half: number,
+	three: number,
+	two: number,
+	sea: { number }?, -- {x0, z0, x1, z1, nível}: onde a água volta depois de cavada
+}
+
+Cities.List = {
+	{ id = "vila", name = "{city.vila}", half = 192, three = 120, two = 210 },
+	{ id = "reino", name = "{city.reino}", half = 384, three = 240, two = 420 },
+	{ id = "moderna", name = "{city.moderna}", half = 192, three = 180, two = 300 },
+	{ id = "porto", name = "{city.porto}", half = 192, three = 180, two = 300, sea = { -192, -192, 192, -70, -3 } },
+} :: { City }
+
+function Cities.find(id: unknown): City?
+	for _, city in Cities.List do
+		if city.id == id then
+			return city
+		end
+	end
+	return nil
+end
+
+return Cities
