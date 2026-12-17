@@ -1,6 +1,6 @@
 --!strict
--- Construções em peças: o servidor só decide o que quebrou e esconde a peça;
--- cada cliente cria e simula os próprios destroços.
+-- Part-based buildings: the server only decides what broke and hides the part;
+-- each client spawns and simulates its own debris.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local shared_ = ReplicatedStorage:WaitForChild("CataShared")
@@ -13,17 +13,17 @@ type Structure = {
 	adjacency: { { number } },
 	alive: { boolean },
 	grounded: { boolean },
-	base: number, -- altura do chão desta construção
+	base: number, -- ground height of this building
 	health: { number },
-	counts: boolean, -- árvores não entram na porcentagem da cidade
-	full: number, -- vida inteira
-	top: Vector3, -- onde a barra de vida aparece
+	counts: boolean, -- trees don't count toward the city's destruction percentage
+	full: number, -- health when intact
+	top: Vector3, -- where the health bar is shown
 }
 
 local structures: { Structure } = {}
-local hurt: { [number]: boolean } = {} -- construções atingidas desde o último aviso
+local hurt: { [number]: boolean } = {} -- buildings hit since the last report
 local total, broken = 0, 0
-local dealt, taken = 0, 0 -- resistência destruída, que vira dinheiro
+local dealt, taken = 0, 0 -- toughness destroyed, which is converted into money
 
 local Structures = {}
 
@@ -43,7 +43,7 @@ local function touching(a: BasePart, b: BasePart): boolean
 	return math.abs(gap.X) <= reach.X and math.abs(gap.Y) <= reach.Y and math.abs(gap.Z) <= reach.Z
 end
 
--- esquece a cidade anterior antes de carregar outra
+-- forget the previous city before loading another one
 function Structures.clear()
 	table.clear(structures)
 	table.clear(hurt)
@@ -122,15 +122,15 @@ local function hide(part: BasePart, hidden: boolean)
 end
 
 export type Strike = {
-	-- velocidade do destroço, ou nil se a peça não foi atingida
+	-- debris velocity, or nil if the part wasn't hit
 	hit: (position: Vector3, half: Vector3) -> Vector3?,
 	lostGround: (position: Vector3) -> boolean,
-	center: (position: Vector3) -> Vector3, -- ponto do golpe mais próximo da peça
+	center: (position: Vector3) -> Vector3, -- point of the strike closest to the part
 	vaporize: number,
 	char: number,
-	damage: number?, -- sem dano definido, quebra qualquer peça
-	scorch: boolean?, -- queima o que sobrar em volta
-	once: { [BasePart]: boolean }?, -- golpes contínuos ferem cada peça uma vez
+	damage: number?, -- with no damage set, breaks any part
+	scorch: boolean?, -- scorches whatever is left standing around it
+	once: { [BasePart]: boolean }?, -- continuous strikes damage each part only once
 }
 
 function Structures.strike(strike: Strike): { Break }
@@ -156,7 +156,7 @@ function Structures.strike(strike: Strike): { Break }
 				continue
 			end
 			if strike.lostGround(part.Position) then
-				structure.grounded[index] = false -- o chão embaixo sumiu
+				structure.grounded[index] = false -- the ground underneath is gone
 				touched = true
 			end
 			local velocity = strike.hit(part.Position, halfExtents(part))
@@ -166,7 +166,7 @@ function Structures.strike(strike: Strike): { Break }
 				end
 				local damage = strike.damage or math.huge
 				if damage < structure.health[index] then
-					-- aguentou: racha e escurece
+					-- survived: crack and darken
 					structure.health[index] -= damage
 					hurt[order] = true
 					dealt += damage
@@ -184,14 +184,14 @@ function Structures.strike(strike: Strike): { Break }
 		if not touched then
 			continue
 		end
-		-- o que ficou sem apoio desaba
+		-- anything left unsupported collapses
 		local supported = Rules.supported(structure.adjacency, structure.alive, structure.grounded)
 		for index = 1, #structure.parts do
 			if structure.alive[index] and not supported[index] then
 				release(index, Vector3.new(random:NextNumber(-4, 4), -2, random:NextNumber(-4, 4)))
 			end
 		end
-		-- marca de fogo no que sobrou de pé
+		-- burn marks on whatever is still standing
 		for index, part in structure.parts do
 			if
 				(strike.scorch or not strike.damage)
@@ -208,7 +208,7 @@ function Structures.strike(strike: Strike): { Break }
 	return result
 end
 
--- Explosão com dano: atinge o que encosta na esfera, sem abrir o chão sob a construção.
+-- Damaging explosion: hits anything touching the sphere, without opening the ground under the building.
 function Structures.burst(center: Vector3, radius: number, damage: number, impulse: number): { Break }
 	local random = Random.new()
 	return Structures.strike({
@@ -270,7 +270,7 @@ function Structures.blast(
 	})
 end
 
--- Lâmina vertical de a até b: parte o que cruza a linha e afasta para os lados.
+-- Vertical blade from a to b: splits whatever crosses the line and pushes it to the sides.
 function Structures.slash(
 	a: Vector3,
 	b: Vector3,
@@ -307,7 +307,7 @@ function Structures.slash(
 	})
 end
 
--- Peças de pé mais altas perto do ponto, para o raio saltar entre elas.
+-- Highest standing parts near the point, for lightning to chain between.
 function Structures.highest(center: Vector3, radius: number, count: number, spacing: number): { Vector3 }
 	local candidates: { Vector3 } = {}
 	for _, structure in structures do
@@ -337,7 +337,7 @@ function Structures.highest(center: Vector3, radius: number, count: number, spac
 	return chosen
 end
 
--- Furacão: arranca aos poucos o que está dentro do raio, começando pelo alto.
+-- Hurricane: gradually rips out whatever is inside the radius, favoring the higher parts.
 function Structures.vortex(center: Vector3, radius: number, lift: number, damage: number?): { Break }
 	local random = Random.new()
 	return Structures.strike({
@@ -360,13 +360,13 @@ function Structures.vortex(center: Vector3, radius: number, lift: number, damage
 		center = function(position: Vector3): Vector3
 			return position
 		end,
-		vaporize = -1, -- tudo vira destroço
+		vaporize = -1, -- everything becomes debris
 		char = 0,
 		damage = damage,
 	})
 end
 
--- Feixe horizontal de a até b.
+-- Horizontal beam from a to b.
 function Structures.beam(
 	a: Vector3,
 	b: Vector3,
@@ -423,7 +423,7 @@ function Structures.reset()
 	dealt, taken = 0, 0
 end
 
--- peças sem apoio antes de qualquer golpe (erro de montagem do mapa)
+-- parts that are unsupported before any strike (a map authoring error)
 function Structures.floating(): { BasePart }
 	local result: { BasePart } = {}
 	for _, structure in structures do
@@ -443,7 +443,7 @@ end
 
 export type Life = { id: number, fraction: number, position: Vector3 }
 
--- a vida que sobrou em cada construção atingida desde a última chamada
+-- remaining health of each building hit since the last call
 function Structures.damaged(): { Life }
 	local result: { Life } = {}
 	for order in hurt do
@@ -462,7 +462,7 @@ function Structures.damaged(): { Life }
 	return result
 end
 
--- o que foi destruído desde a última cobrança; chamar logo depois do golpe
+-- what was destroyed since the last collection; call right after a strike
 function Structures.take(): number
 	local fresh = dealt - taken
 	taken = dealt
